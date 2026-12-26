@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dancing-links"
+version = "0.1.0"
+description = "Faithful implementation of Donald E. Knuth's Dancing Links (DLX) algorithm with an interactive step-by-step visualizer"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "DexterGomez" }]
+keywords = ["dlx", "dancing-links", "exact-cover", "knuth", "backtracking", "visualization"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.scripts]
+dlx = "dlx.cli:main"
+dlx-visualize = "dlx.visualize:main"
+
+[tool.setuptools]
+packages = ["dlx"]
