@@ -8,8 +8,5 @@ dist/
 venv/
 .pytest_cache/
 
-# Generated visualizer output (regenerate with: python3 -m dlx.visualize)
-out/
-
 # OS
 .DS_Store

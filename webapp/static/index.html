@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dancing Links — DLX step visualizer</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Dancing Links <span class="sub">— Knuth's Algorithm X / DLX, step by step</span></h1>
+  <select id="problemSelect"></select>
+  <span class="badge" id="heuristicBadge"></span>
+</header>
+<div id="banner"></div>
+<div id="controls">
+  <button id="btnReset" title="Reset (Home)">⏮</button>
+  <button id="btnBack" title="Step back (←)">◀</button>
+  <button id="btnPlay" class="primary" title="Play/pause (Space)">▶</button>
+  <button id="btnFwd" title="Step forward (→)">▶|</button>
+  <button id="btnEnd" title="Jump to end (End)">⏭</button>
+  <button id="btnNextSol" title="Jump to next solution">★ next</button>
+  <label class="stat">speed <input type="range" id="speed" min="0" max="100" value="30"></label>
+  <label class="stat"><input type="checkbox" id="follow" checked> follow row</label>
+  <label class="stat">heuristic
+    <select id="heuristicSelect">
+      <option value="S">S (min column)</option>
+      <option value="first">leftmost</option>
+    </select>
+  </label>
+  <span id="viewToggle">
+    <button data-view="matrix">Matrix</button>
+    <button data-view="board">Board</button>
+  </span>
+  <span class="stat">step <b id="stStep">0/0</b></span>
+  <span class="stat">depth <b id="stDepth">0</b></span>
+  <span class="stat">nodes <b id="stNodes">0</b></span>
+  <span class="stat">updates <b id="stUpdates">0</b></span>
+  <span class="stat">solutions <b id="stSols">0</b></span>
+</div>
+<div id="main">
+  <div id="left">
+    <div class="panel" id="matrixPanel">
+      <h2>Matrix — rows are candidate placements, columns are constraints</h2>
+      <div id="gridWrap"><div id="gridHead"></div><div id="gridBody"></div></div>
+      <div id="legend">
+        <span><span class="sw" style="background:var(--blue)"></span>active 1</span>
+        <span><span class="sw" style="background:var(--blue-ghost)"></span>removed 1</span>
+        <span><span class="sw" style="background:var(--green)"></span>in partial solution</span>
+        <span><span class="sw" style="background:var(--amber)"></span>current row / column</span>
+        <span><span style="color:var(--purple);font-style:italic">italic</span>&nbsp;secondary column (covered at most once)</span>
+      </div>
+    </div>
+    <div class="panel" id="boardPanel" style="display:none; margin-top:12px">
+      <h2>Board — pieces in the current partial solution</h2>
+      <div id="board"></div>
+      <div id="boardLegend">
+        <span><span class="sw" style="background:repeating-linear-gradient(45deg,#e3e8f0,#e3e8f0 4px,#d5dce8 4px,#d5dce8 8px)"></span>vacant center</span>
+        <span><span class="sw" style="background:#e9edf4"></span>cell constraint covered (unavailable)</span>
+        <span><span class="sw" style="outline:2px dashed var(--amber); outline-offset:1px"></span>current try</span>
+        <span><span class="sw" style="outline:2px solid var(--amber); outline-offset:1px"></span>column being branched on</span>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>Solutions found — click to jump to the moment</h2>
+      <div id="solutions"></div>
+    </div>
+  </div>
+  <div id="right">
+    <div class="panel">
+      <h2>Column sizes S (header-list order)</h2>
+      <div id="sizeList"></div>
+    </div>
+    <div class="panel">
+      <h2>Partial solution (chosen rows)</h2>
+      <div id="stackList"></div>
+    </div>
+    <div class="panel">
+      <h2>Event log — click an entry to jump</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+<footer>
+  Faithful implementation of D. E. Knuth, <i>Dancing Links</i> (arXiv:cs/0011047v1, 2000) —
+  validated against the paper's published tables (see test_dlx.py).
+  Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> step · <kbd>Home</kbd> reset · <kbd>End</kbd> jump to end.
+</footer>
+<script src="/static/player.js" defer></script>
+</body>
+</html>

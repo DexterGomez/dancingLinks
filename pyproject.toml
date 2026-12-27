@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dancing-links"
-version = "0.1.0"
-description = "Faithful implementation of Donald E. Knuth's Dancing Links (DLX) algorithm with an interactive step-by-step visualizer"
+version = "0.2.0"
+description = "Faithful implementation of Donald E. Knuth's Dancing Links (DLX) algorithm with a deployable webapp playground and JSON API"
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "DexterGomez" }]
-keywords = ["dlx", "dancing-links", "exact-cover", "knuth", "backtracking", "visualization"]
+keywords = ["dlx", "dancing-links", "exact-cover", "knuth", "backtracking", "visualization", "webapp"]
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -19,7 +19,10 @@ classifiers = [
 
 [project.scripts]
 dlx = "dlx.cli:main"
-dlx-visualize = "dlx.visualize:main"
+dancing-links-server = "webapp.server:main"
 
 [tool.setuptools]
-packages = ["dlx"]
+packages = ["dlx", "webapp"]
+
+[tool.setuptools.package-data]
+webapp = ["static/*"]

@@ -1,273 +1,23 @@
-#!/usr/bin/env python3
-"""
-visualize.py — Runs DLX (dlx.py) on one or more problems and generates a
-self-contained interactive HTML player that visualizes every step of the
-search: column choice, cover/uncover (the "dance"), row selection,
-backtracking, and solutions found.
-
-The generated HTML embeds the event trace as compact JSON and needs no
-server, no network, and no external libraries — just open it in a browser.
-Light theme; large matrices are row-virtualized so big problems (e.g.
-Scott's pentominoes with 1568 rows x 72 columns) stay responsive.
-
-Usage:
-    python3 visualize.py --out out/dancing-links.html
-    python3 visualize.py --problems matrix3,queens:4,queens:6 --out out/demo.html
-    python3 visualize.py --problems pentomino:x23,pentomino:x24,pentomino:x33 \
-        --out out/scott-pentomino.html
-"""
-
-import argparse
-import json
-import os
-
-from dlx import DLX, Tracer, build_problem
-
-DEFAULT_PROBLEMS = ["matrix3", "queens:4", "queens:6", "queens:8",
-                    "pentomino:x23", "pentomino:x24", "pentomino:x33"]
-
-EVENT_TYPES = ["enter", "choose", "cover", "uncover",
-               "select", "deselect", "deadend", "solution"]
-
-
-def encode_events(events):
-    """Compact array encoding of trace events (decoded in the player):
-      enter:     [t, d, u, n]
-      choose:    [t, d, c, s, u, n]
-      cover etc: [t, d, c, u, n]
-      select etc:[t, d, r, u, n]
-      solution:  [t, d, k, u, n]
-    """
-    out = []
-    for e in events:
-        t = EVENT_TYPES.index(e["t"])
-        row = [t, e["d"]]
-        if e["t"] == "choose":
-            row += [e["c"], e["s"]]
-        elif e["t"] in ("cover", "uncover", "deadend"):
-            row += [e["c"]]
-        elif e["t"] in ("select", "deselect"):
-            row += [e["r"]]
-        elif e["t"] == "solution":
-            row += [e["k"]]
-        row += [e["u"], e["n"]]
-        out.append(row)
-    return out
-
-
-HTML_TEMPLATE = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dancing Links — DLX step visualizer</title>
-<style>
-  :root {
-    color-scheme: light;
-    --bg: #f2f5fa; --panel: #ffffff; --panel2: #edf1f7; --line: #d3dce8;
-    --text: #1b2733; --dim: #5a6b80; --faint: #93a2b5;
-    --blue: #1673b1; --blue-ghost: #c9e0f0; --blue-dim: #6f97b8;
-    --green: #1f8a4c; --green-ghost: #cdebd6;
-    --amber: #a86400; --red: #c92a2a; --gold: #8a6400; --purple: #7a4fa3;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 14px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  header { padding: 14px 20px 10px; border-bottom: 1px solid var(--line);
-           display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; }
-  h1 { font-size: 18px; margin: 0; font-weight: 650; }
-  h1 .sub { color: var(--dim); font-weight: 400; font-size: 13px; }
-  #problemSelect { background: var(--panel); color: var(--text); border: 1px solid var(--line);
-                   border-radius: 6px; padding: 5px 8px; font-size: 13px; max-width: 560px; }
-  .badge { font-size: 11px; color: var(--dim); border: 1px solid var(--line);
-           border-radius: 10px; padding: 2px 8px; }
-  #controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-              padding: 10px 20px; border-bottom: 1px solid var(--line);
-              background: var(--panel); position: sticky; top: 0; z-index: 5; }
-  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
-           border-radius: 6px; padding: 5px 11px; font-size: 13px; cursor: pointer; }
-  button:hover { border-color: var(--blue); }
-  button:disabled { opacity: 0.35; cursor: default; border-color: var(--line); }
-  button.primary { background: #dcebfb; border-color: #9fc2e8; color: #14406b; }
-  #speed { width: 130px; accent-color: var(--blue); }
-  .stat { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim); }
-  .stat b { color: var(--text); font-weight: 600; }
-  #main { display: flex; gap: 16px; padding: 16px 20px; align-items: flex-start; }
-  #left { flex: 1 1 auto; min-width: 0; }
-  #right { flex: 0 0 340px; display: flex; flex-direction: column; gap: 12px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-  .panel h2 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase;
-              letter-spacing: 0.08em; color: var(--dim); font-weight: 600; }
-  #gridWrap { overflow: auto; max-height: 62vh; border: 1px solid var(--line);
-              border-radius: 6px; background: var(--panel); }
-  #gridHead { display: grid; column-gap: 2px; position: sticky; top: 0; z-index: 3;
-              background: var(--panel); padding: 2px 2px 4px; }
-  #gridBody { position: relative; }
-  .colhead { text-align: center; font-size: 11px; padding: 3px 0 2px; border-radius: 4px;
-             color: var(--text); border: 1px solid transparent; }
-  .colhead .s { display: block; font-size: 10px; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .colhead.secondary .nm { color: var(--purple); font-style: italic; }
-  .colhead.covered { opacity: 0.38; }
-  .colhead.covered .nm { text-decoration: line-through; }
-  .colhead.current { border-color: var(--amber); background: #fdf0dc; }
-  .colhead.dead { border-color: var(--red); background: #fbe3e3; }
-  .colhead.covered.dead { opacity: 1; }
-  .rowlabel { font-size: 11px; color: var(--dim); display: flex; align-items: center;
-              padding-right: 8px; white-space: nowrap; overflow: hidden; }
-  .rowlabel.removed { opacity: 0.38; text-decoration: line-through; }
-  .rowlabel.instack { color: var(--green); }
-  .rowlabel.current { color: var(--amber); font-weight: 700; }
-  .cell { height: 24px; border-radius: 4px; display: flex; align-items: center;
-          justify-content: center; font-size: 11px; background: var(--panel2); color: var(--faint); }
-  .cell.one { background: var(--blue); color: #ffffff; font-weight: 700; }
-  .cell.one.ghost { background: var(--blue-ghost); color: #2c5f86; font-weight: 400; }
-  .cell.rowdead { opacity: 0.30; }
-  .cell.coldead { opacity: 0.30; }
-  .cell.instack { background: var(--green); color: #ffffff; }
-  .cell.instack.ghost { background: var(--green-ghost); color: #1f5c38; }
-  .cell.current { outline: 2px solid var(--amber); outline-offset: -2px; }
-  #legend { margin-top: 8px; font-size: 11px; color: var(--dim); display: flex;
-            flex-wrap: wrap; gap: 12px; }
-  #legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-  #viewToggle { display: none; gap: 4px; }
-  #viewToggle button.active { background: #dcebfb; border-color: #9fc2e8; color: #14406b; }
-  #board { display: grid; gap: 3px; width: min(430px, 100%); }
-  .bcell { aspect-ratio: 1; border-radius: 5px; background: var(--panel2); border: 1px solid var(--line);
-           display: flex; align-items: center; justify-content: center; font-weight: 700;
-           font-size: clamp(10px, 2.2vw, 17px); }
-  .bcell.vacant { background: repeating-linear-gradient(45deg, #e3e8f0, #e3e8f0 6px, #d5dce8 6px, #d5dce8 12px); }
-  .bcell.spent { background: #e9edf4; color: var(--faint); }
-  .bcell.current { outline: 2px dashed var(--amber); outline-offset: 1px; }
-  .bcell.chosen { outline: 2px solid var(--amber); outline-offset: 1px; }
-  .bcell.dead { outline: 2px solid var(--red); outline-offset: 1px; }
-  #boardLegend { margin-top: 8px; font-size: 11px; color: var(--dim); display: flex;
-                 flex-wrap: wrap; gap: 12px; }
-  #sizeList { display: flex; flex-direction: column; gap: 3px; max-height: 240px; overflow: auto; }
-  .sizrow { display: grid; grid-template-columns: 52px 1fr 34px; gap: 6px; align-items: center;
-            font-size: 11px; padding: 1px 4px; border-radius: 4px; border: 1px solid transparent; }
-  .sizrow .nm { font-variant-numeric: tabular-nums; }
-  .sizrow.secondary .nm { color: var(--purple); font-style: italic; }
-  .sizrow.covered { opacity: 0.38; }
-  .sizrow.covered .nm { text-decoration: line-through; }
-  .sizrow.current { border-color: var(--amber); background: #fdf0dc; }
-  .sizrow .bar { height: 8px; border-radius: 3px; background: var(--blue-ghost); }
-  .sizrow .val { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
-  .sizrow .min { color: var(--amber); font-size: 9px; margin-left: 3px; }
-  #stackList { font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
-  .stackitem { padding: 3px 8px; border-radius: 5px; background: var(--panel2); }
-  .stackitem .d { color: var(--dim); font-size: 10px; margin-right: 6px; }
-  .stackitem.top { outline: 1px solid var(--amber); }
-  .stackitem .names { color: var(--dim); font-size: 11px; }
-  #log { height: 260px; overflow: auto; font-size: 11.5px;
-         font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-  .logitem { padding: 1px 6px; border-radius: 4px; cursor: pointer; white-space: nowrap;
-             overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
-  .logitem:hover { background: var(--panel2); }
-  .logitem.current { background: #e2ebf6; color: var(--text); }
-  .logitem.t-cover { color: var(--blue); }
-  .logitem.t-uncover { color: var(--blue-dim); }
-  .logitem.t-select { color: var(--green); }
-  .logitem.t-choose { color: var(--amber); }
-  .logitem.t-deadend { color: var(--red); }
-  .logitem.t-solution { color: var(--gold); font-weight: 700; }
-  .logitem.t-enter { color: var(--faint); }
-  #solutions { display: flex; flex-wrap: wrap; gap: 6px; max-height: 120px; overflow: auto; }
-  .chip { font-size: 11px; padding: 3px 9px; border-radius: 10px; cursor: pointer;
-          background: var(--panel2); border: 1px solid var(--line); color: var(--dim); }
-  .chip.found { border-color: var(--gold); color: var(--gold); }
-  .chip:hover { border-color: var(--blue); }
-  #banner { display: none; padding: 8px 20px; background: #fdf3d7;
-            color: var(--gold); font-weight: 600; border-bottom: 1px solid var(--line); }
-  footer { padding: 10px 20px 18px; color: var(--faint); font-size: 11px; }
-  kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px;
-        padding: 0 5px; font-size: 10px; font-family: inherit; }
-</style>
-</head>
-<body>
-<header>
-  <h1>Dancing Links <span class="sub">— Knuth's Algorithm X / DLX, step by step</span></h1>
-  <select id="problemSelect"></select>
-  <span class="badge" id="heuristicBadge"></span>
-</header>
-<div id="banner"></div>
-<div id="controls">
-  <button id="btnReset" title="Reset (Home)">⏮</button>
-  <button id="btnBack" title="Step back (←)">◀</button>
-  <button id="btnPlay" class="primary" title="Play/pause (Space)">▶</button>
-  <button id="btnFwd" title="Step forward (→)">▶|</button>
-  <button id="btnEnd" title="Jump to end (End)">⏭</button>
-  <button id="btnNextSol" title="Jump to next solution">★ next</button>
-  <label class="stat">speed <input type="range" id="speed" min="0" max="100" value="30"></label>
-  <label class="stat"><input type="checkbox" id="follow" checked> follow row</label>
-  <span id="viewToggle">
-    <button data-view="matrix">Matrix</button>
-    <button data-view="board">Board</button>
-  </span>
-  <span class="stat">step <b id="stStep">0/0</b></span>
-  <span class="stat">depth <b id="stDepth">0</b></span>
-  <span class="stat">nodes <b id="stNodes">0</b></span>
-  <span class="stat">updates <b id="stUpdates">0</b></span>
-  <span class="stat">solutions <b id="stSols">0</b></span>
-</div>
-<div id="main">
-  <div id="left">
-    <div class="panel" id="matrixPanel">
-      <h2>Matrix — rows are candidate placements, columns are constraints</h2>
-      <div id="gridWrap"><div id="gridHead"></div><div id="gridBody"></div></div>
-      <div id="legend">
-        <span><span class="sw" style="background:var(--blue)"></span>active 1</span>
-        <span><span class="sw" style="background:var(--blue-ghost)"></span>removed 1</span>
-        <span><span class="sw" style="background:var(--green)"></span>in partial solution</span>
-        <span><span class="sw" style="background:var(--amber)"></span>current row / column</span>
-        <span><span style="color:var(--purple);font-style:italic">italic</span>&nbsp;secondary column (covered at most once)</span>
-      </div>
-    </div>
-    <div class="panel" id="boardPanel" style="display:none; margin-top:12px">
-      <h2>Board — pieces in the current partial solution</h2>
-      <div id="board"></div>
-      <div id="boardLegend">
-        <span><span class="sw" style="background:repeating-linear-gradient(45deg,#e3e8f0,#e3e8f0 4px,#d5dce8 4px,#d5dce8 8px)"></span>vacant center</span>
-        <span><span class="sw" style="background:#e9edf4"></span>cell constraint covered (unavailable)</span>
-        <span><span class="sw" style="outline:2px dashed var(--amber); outline-offset:1px"></span>current try</span>
-        <span><span class="sw" style="outline:2px solid var(--amber); outline-offset:1px"></span>column being branched on</span>
-      </div>
-    </div>
-    <div class="panel" style="margin-top:12px">
-      <h2>Solutions found — click to jump to the moment</h2>
-      <div id="solutions"></div>
-    </div>
-  </div>
-  <div id="right">
-    <div class="panel">
-      <h2>Column sizes S (header-list order)</h2>
-      <div id="sizeList"></div>
-    </div>
-    <div class="panel">
-      <h2>Partial solution (chosen rows)</h2>
-      <div id="stackList"></div>
-    </div>
-    <div class="panel">
-      <h2>Event log — click an entry to jump</h2>
-      <div id="log"></div>
-    </div>
-  </div>
-</div>
-<footer>
-  Faithful implementation of D. E. Knuth, <i>Dancing Links</i> (arXiv:cs/0011047v1, 2000) —
-  validated against the paper's published tables (see test_dlx.py).
-  Keys: <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> step · <kbd>Home</kbd> reset · <kbd>End</kbd> jump to end.
-</footer>
-<script>
 "use strict";
-const DATA = /*__DATA__*/;
 const TYPES = ["enter","choose","cover","uncover","select","deselect","deadend","solution"];
 
 let P = null;
+let PROBLEMS = [];                 // scenario metadata from /api/problems
+let currentSpec = null, currentHeuristic = "S";
 let S = { i: -1, covered: new Set(), stack: [], curCol: -1, depth: 0,
           nodes: 0, updates: 0, found: new Set() };
 let D = null, timer = null, playing = false;
 const $ = id => document.getElementById(id);
+
+function showMessage(text, kind) {
+  const banner = $("banner");
+  banner.style.display = "block";
+  if (kind === "error") { banner.style.background = "#fbe3e3"; banner.style.color = "var(--red)"; }
+  else if (kind === "info") { banner.style.background = "var(--panel2)"; banner.style.color = "var(--dim)"; }
+  else { banner.style.background = ""; banner.style.color = ""; }
+  banner.textContent = text;
+}
+function hideMessage() { $("banner").style.display = "none"; }
 
 // ---------- trace decoding ----------
 function decodeEvents(arrs) {
@@ -284,8 +34,20 @@ function decodeEvents(arrs) {
 }
 
 // ---------- problem loading ----------
-function loadProblem(idx) {
-  P = DATA.problems[idx];
+async function loadProblem(spec, heuristic) {
+  pause();
+  showMessage("Loading trace…", "info");
+  try {
+    const res = await fetch("/api/trace?problem=" + encodeURIComponent(spec)
+      + "&heuristic=" + encodeURIComponent(heuristic || "S"));
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    P = await res.json();
+  } catch (e) {
+    showMessage("Error loading problem: " + e.message, "error");
+    return;
+  }
+  currentSpec = spec;
+  currentHeuristic = P.heuristic || heuristic || "S";
   if (Array.isArray(P.events[0])) P.events = decodeEvents(P.events);
   P.rowSets = P.rows.map(r => new Set(r));
   P.solutionEvent = {};
@@ -315,6 +77,7 @@ function loadProblem(idx) {
     + P.stats.n_solutions.toLocaleString() + " solution(s)";
   buildGrid(); buildSizePanel(); buildSolutionChips(); buildBoard();
   pause(); reset();
+  history.replaceState(null, "", "#" + encodeURIComponent(spec));
 }
 
 // ---------- state ----------
@@ -650,12 +413,10 @@ function render() {
   $("stSols").textContent = S.found.size;
   $("btnBack").disabled = S.i < 0;
   $("btnFwd").disabled = S.i >= P.events.length - 1;
-  const banner = $("banner");
-  if (ev && ev.t === "solution") {
-    banner.style.display = "block";
-    banner.textContent = "★ Solution #" + ev.k + " found at depth " + ev.d +
-      " — all primary columns covered exactly once";
-  } else banner.style.display = "none";
+  if (ev && ev.t === "solution")
+    showMessage("★ Solution #" + ev.k + " found at depth " + ev.d +
+      " — all primary columns covered exactly once", "solution");
+  else hideMessage();
   D = derive();
   const nC = P.colNames.length;
   const minSize = Math.min(...P.headerOrder.filter(c => !S.covered.has(c)).map(c => D.sizes[c]));
@@ -717,21 +478,10 @@ function renderLog() {
 }
 
 // ---------- wiring ----------
-function init() {
+async function init() {
   const sel = $("problemSelect");
-  const groups = {};
-  DATA.problems.forEach((p, i) => {
-    const g = p.group || "Problems";
-    if (!groups[g]) {
-      groups[g] = document.createElement("optgroup");
-      groups[g].label = g;
-      sel.appendChild(groups[g]);
-    }
-    const o = document.createElement("option");
-    o.value = i; o.textContent = p.name;
-    groups[g].appendChild(o);
-  });
-  sel.onchange = () => loadProblem(+sel.value);
+  sel.onchange = () => loadProblem(sel.value, $("heuristicSelect").value);
+  $("heuristicSelect").onchange = () => loadProblem(currentSpec, $("heuristicSelect").value);
   document.querySelectorAll("#viewToggle button").forEach(btn =>
     btn.onclick = () => setView(btn.dataset.view));
   $("btnReset").onclick = () => { pause(); seek(-1); };
@@ -756,83 +506,31 @@ function init() {
     else if (e.code === "Home") { e.preventDefault(); pause(); seek(-1); }
     else if (e.code === "End") { e.preventDefault(); pause(); seek(P.events.length - 1); }
   });
-  const hashIdx = parseInt(location.hash.replace("#", ""), 10);
-  loadProblem(Number.isInteger(hashIdx) && hashIdx >= 0 && hashIdx < DATA.problems.length ? hashIdx : 0);
-}
-init();
-</script>
-</body>
-</html>
-"""
 
-
-def build_trace(spec, heuristic):
-    prob = build_problem(spec)
-    group = ("Example" if spec == "matrix3"
-             else "N queens" if spec.startswith("queens")
-             else "Scott's pentominoes")
-    tracer = Tracer()
-    solver = DLX(prob["col_names"], prob["rows"],
-                 primary_count=prob["primary_count"],
-                 header_order=prob["header_order"],
-                 heuristic=heuristic, tracer=tracer)
-    stats = solver.solve()
-    trace = {
-        "name": prob["name"] + ("" if heuristic == "S" else f" [{heuristic} heuristic]"),
-        "group": group,
-        "colNames": prob["col_names"],
-        "primaryCount": prob["primary_count"],
-        "headerOrder": prob["header_order"],
-        "rowLabels": prob["row_labels"],
-        "rows": prob["rows"],
-        "heuristic": heuristic,
-        "stats": {
-            "nodes": stats["nodes"],
-            "updates": stats["updates"],
-            "n_solutions": len(stats["solutions"]),
-        },
-        "solutions": stats["solutions"],
-        "events": encode_events(tracer.events),
+  try {
+    const res = await fetch("/api/problems");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    PROBLEMS = (await res.json()).problems;
+  } catch (e) {
+    showMessage("Error loading problem list: " + e.message, "error");
+    return;
+  }
+  sel.innerHTML = "";
+  const groups = {};
+  PROBLEMS.forEach(p => {
+    const g = p.group || "Problems";
+    if (!groups[g]) {
+      groups[g] = document.createElement("optgroup");
+      groups[g].label = g;
+      sel.appendChild(groups[g]);
     }
-    if prob.get("board"):
-        trace["board"] = prob["board"]
-    return trace
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--problems", default=",".join(DEFAULT_PROBLEMS),
-                    help="comma-separated specs: matrix3 | queens:N | queens:N:ranks | "
-                         "pentomino:x23 | pentomino:x24 | pentomino:x33 | pentomino:full")
-    ap.add_argument("--heuristic", choices=["S", "first"], default="S")
-    ap.add_argument("--out", default="out/dancing-links.html")
-    ap.add_argument("--max-events", type=int, default=1_000_000,
-                    help="refuse to embed traces larger than this")
-    args = ap.parse_args(argv)
-
-    problems = []
-    for spec in args.problems.split(","):
-        spec = spec.strip()
-        if not spec:
-            continue
-        trace = build_trace(spec, args.heuristic)
-        n = len(trace["events"])
-        print(f"{spec}: {n:,} events, {trace['stats']['updates']:,} updates, "
-              f"{trace['stats']['n_solutions']:,} solutions")
-        if n > args.max_events:
-            raise SystemExit(
-                f"trace for {spec!r} has {n:,} events (> --max-events "
-                f"{args.max_events:,}); pick a smaller problem or raise the limit")
-        problems.append(trace)
-
-    data = json.dumps({"problems": problems}, separators=(",", ":"))
-    html = HTML_TEMPLATE.replace("/*__DATA__*/", data)
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    with open(args.out, "w") as f:
-        f.write(html)
-    size = os.path.getsize(args.out)
-    print(f"wrote {args.out} ({size / 1e6:.2f} MB, {len(problems)} problem(s))")
-
-
-if __name__ == "__main__":
-    main()
+    const o = document.createElement("option");
+    o.value = p.spec; o.textContent = p.name;
+    groups[g].appendChild(o);
+  });
+  const hashSpec = decodeURIComponent(location.hash.replace("#", ""));
+  const initial = PROBLEMS.find(p => p.spec === hashSpec) || PROBLEMS[0];
+  $("heuristicSelect").value = "S";
+  await loadProblem(initial.spec, "S");
+}
+if (typeof window !== "undefined") init();

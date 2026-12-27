@@ -1,11 +1,13 @@
 // Test driver — appended to the player script by test_player.js and eval'd
-// in the same scope, so it can access DATA, P, S, loadProblem, reset,
-// applyEvent, seek directly.
-;(function runTests() {
+// in the same scope. Expects globalThis.TEST_SPECS (the problem specs served
+// by the fetch stub) and drives the player through each of them.
+;(async function runTests() {
   const out = [];
-  for (let pi = 0; pi < DATA.problems.length; pi++) {
-    loadProblem(pi);
+  await init();
+  for (const spec of globalThis.TEST_SPECS) {
+    await loadProblem(spec, "S");
     const prob = P;
+    const pi = globalThis.TEST_SPECS.indexOf(spec);
     if (/pentomino|queens/i.test(prob.name) && !prob.board)
       throw new Error("p" + pi + ": " + prob.name + " is missing board metadata");
     // 1) incremental replay with pre-condition checks

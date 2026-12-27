@@ -1,0 +1,1 @@
+{"problems": [{"spec": "matrix3", "name": "Matrix (3) \u2014 the paper's 6\u00d77 example", "group": "Example", "hasBoard": false}, {"spec": "queens:4", "name": "4 queens (ranks and files primary, organpipe header order)", "group": "N queens", "hasBoard": true}]}

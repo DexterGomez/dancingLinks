@@ -8,8 +8,10 @@ Public API:
 
 Command line:
     python3 -m dlx --problem queens:8          # solve
-    python3 -m dlx.visualize --out out/dancing-links.html   # visualizer
-or, after `pip install -e .`:  dlx ...  /  dlx-visualize ...
+    python3 -m dlx --problem queens:8 --trace out/q8.json
+webapp (deployable playground + JSON API):
+    python3 -m webapp.server --port 8000       # then open http://localhost:8000
+or, after `pip install -e .`:  dlx ...  /  dancing-links-server ...
 """
 
 from dlx.core import Column, DLX, Node, Tracer
@@ -22,6 +24,12 @@ from dlx.problems import (
     scott_pentomino_matrix,
     scott_pentomino_problem,
 )
+from dlx.trace import (
+    encode_events,
+    problem_group,
+    problem_metadata,
+    run_trace,
+)
 
 __version__ = "0.1.0"
 
@@ -30,4 +38,5 @@ __all__ = [
     "build_problem", "matrix3_problem", "organ_pipe_indices",
     "pentomino_orientations", "queens_problem",
     "scott_pentomino_matrix", "scott_pentomino_problem",
+    "encode_events", "problem_group", "problem_metadata", "run_trace",
 ]
