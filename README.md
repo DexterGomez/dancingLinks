@@ -199,15 +199,3 @@ four-way-linked structure and implements Algorithm X (choose a column,
 try each of its rows, cover, recurse, uncover) with these O(1) link
 updates — no state copying. Choosing the minimum-`S` column (fewest 1s)
 minimizes branching.
-
-## Publishing to GitHub
-
-The repository is ready: `git init` has been run and commits are in place.
-To publish:
-
-```sh
-# create an empty repository on GitHub (no README/license/.gitignore), then:
-git remote add origin https://github.com/<you>/dancingLinks.git
-git branch -M main
-git push -u origin main
-```
